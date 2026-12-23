@@ -14,3 +14,10 @@ yarn-debug.log*
 yarn-error.log*
 .idea
 .vscode
+server/temp/*
+!server/temp/.gitkeep
+server/processed/*
+!server/processed/.gitkeep
+server/uploads/*
+!server/uploads/.gitkeep
+.vercel

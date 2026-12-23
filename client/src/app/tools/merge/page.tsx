@@ -1,129 +1,161 @@
-'use client';
+"use client";
 
-import React, { useState } from 'react';
-import FileUpload from '@/components/FileUpload';
-import api from '@/lib/api';
-import { ArrowRight, Download, Loader2 } from 'lucide-react';
+import React, { useEffect, useState } from "react";
+import { FileStack, Loader2 } from "lucide-react";
+import ToolShell from "@/components/ToolShell";
+import FileDropzone from "@/components/FileDropzone";
+import ResultCard from "@/components/ResultCard";
+import { getToolById } from "@/lib/tools";
+import { consumeHandoffFile } from "@/lib/file-handoff";
+import { bytesToPdfBlob, extractErrorMessage, safeFileName } from "@/lib/format";
+import { getPdfPageCount } from "@/lib/pdfjs";
+import { mergePdfs } from "@/lib/pdf-ops";
 
 export default function MergePage() {
-    const [files, setFiles] = useState<File[]>([]);
-    const [isProcessing, setIsProcessing] = useState(false);
-    const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
-    const [error, setError] = useState<string | null>(null);
+  const tool = getToolById("merge")!;
+  const [files, setFiles] = useState<File[]>([]);
+  const [pageCounts, setPageCounts] = useState<Record<number, string>>({});
+  const [outputName, setOutputName] = useState("merged-document");
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<{ blob: Blob; filename: string; originalSize: number; pages: number } | null>(null);
 
-    const handleFilesSelected = (newFiles: File[]) => {
-        setFiles(prev => [...prev, ...newFiles]);
-        setError(null);
-        setDownloadUrl(null);
-    };
+  const inspectCounts = async (list: File[]) => {
+    const nextMeta: Record<number, string> = {};
+    for (let i = 0; i < list.length; i++) {
+      try {
+        const count = await getPdfPageCount(list[i]);
+        nextMeta[i] = `${count} page${count === 1 ? "" : "s"}`;
+      } catch {
+        nextMeta[i] = "Encrypted / unreadable";
+      }
+    }
+    setPageCounts(nextMeta);
+  };
 
-    const handleRemoveFile = (index: number) => {
-        setFiles(prev => prev.filter((_, i) => i !== index));
-    };
+  const addFiles = (newFiles: File[]) => {
+    setFiles((prev) => {
+      const next = [...prev, ...newFiles];
+      void inspectCounts(next);
+      return next;
+    });
+    setError(null);
+    setResult(null);
+  };
 
-    const handleMerge = async () => {
-        if (files.length < 2) {
-            setError('Please select at least 2 PDF files to merge.');
-            return;
-        }
+  useEffect(() => {
+    const handed = consumeHandoffFile((f) => f.type === "application/pdf");
+    if (handed) addFiles([handed]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-        setIsProcessing(true);
-        setError(null);
+  const handleReorder = (from: number, to: number) => {
+    setFiles((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(from, 1);
+      next.splice(to, 0, moved);
+      void inspectCounts(next);
+      return next;
+    });
+  };
 
-        const formData = new FormData();
-        files.forEach(file => {
-            formData.append('files', file);
-        });
+  const handleRemove = (idx: number) => {
+    setFiles((prev) => {
+      const next = prev.filter((_, i) => i !== idx);
+      void inspectCounts(next);
+      return next;
+    });
+  };
 
-        try {
-            const response = await api.post('/merge', formData);
-            setDownloadUrl(`http://localhost:3001${response.data.downloadUrl}`);
-        } catch (err: any) {
-            console.error(err);
-            setError(err.response?.data?.error || 'An error occurred while merging PDFs.');
-        } finally {
-            setIsProcessing(false);
-        }
-    };
+  const handleMerge = async () => {
+    if (files.length < 2) {
+      setError("Please add at least 2 PDF files to merge.");
+      return;
+    }
+    setIsProcessing(true);
+    setProgress(5);
+    setError(null);
+    try {
+      const bytes = await mergePdfs(files, setProgress);
+      const blob = bytesToPdfBlob(bytes);
+      const totalSize = files.reduce((s, f) => s + f.size, 0);
+      const totalPages = await getPdfPageCount(new File([blob], "merged.pdf", { type: "application/pdf" })).catch(() => 0);
+      setResult({
+        blob,
+        filename: `${safeFileName(outputName, "merged-document")}.pdf`,
+        originalSize: totalSize,
+        pages: totalPages,
+      });
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setIsProcessing(false);
+    }
+  };
 
-    return (
-        <div className="min-h-screen bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
-            <div className="max-w-4xl mx-auto">
-                <div className="text-center mb-10">
-                    <h1 className="text-3xl font-bold text-gray-900 mb-4">Merge PDF files</h1>
-                    <p className="text-lg text-gray-600">Combine PDFs in the order you want with the easiest PDF merger available.</p>
-                </div>
+  return (
+    <ToolShell tool={tool}>
+      {result ? (
+        <ResultCard
+          currentToolId="merge"
+          currentToolName="Merge PDF"
+          title="PDFs Merged!"
+          blob={result.blob}
+          filename={result.filename}
+          originalSize={result.originalSize}
+          extraMeta={result.pages ? `${result.pages} total pages` : undefined}
+          onReset={() => {
+            setFiles([]);
+            setPageCounts({});
+            setResult(null);
+          }}
+          resetLabel="Merge more PDFs"
+        />
+      ) : (
+        <div className="surface-card p-6 space-y-5">
+          <FileDropzone
+            files={files}
+            onFilesSelected={addFiles}
+            onRemoveFile={handleRemove}
+            onReorder={handleReorder}
+            multiple
+            metaByIndex={pageCounts}
+            title="Drop 2 or more PDFs to combine"
+            subtitle="Use the arrow buttons to set the exact merge order"
+          />
 
-                {!downloadUrl ? (
-                    <div className="space-y-8">
-                        <FileUpload
-                            files={files}
-                            onFilesSelected={handleFilesSelected}
-                            onRemoveFile={handleRemoveFile}
-                            multiple={true}
-                        />
+          {files.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end pt-2">
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                Output Filename
+                <input
+                  type="text"
+                  value={outputName}
+                  onChange={(e) => setOutputName(e.target.value)}
+                  className="mt-1.5 w-full px-3 py-2.5 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+              </label>
 
-                        {files.length > 0 && (
-                            <div className="flex justify-center">
-                                <button
-                                    onClick={handleMerge}
-                                    disabled={isProcessing || files.length < 2}
-                                    className="flex items-center space-x-2 bg-red-600 hover:bg-red-700 text-white font-bold py-4 px-12 rounded-xl text-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                                >
-                                    {isProcessing ? (
-                                        <>
-                                            <Loader2 className="animate-spin" />
-                                            <span>Merging PDFs...</span>
-                                        </>
-                                    ) : (
-                                        <>
-                                            <span>Merge PDF</span>
-                                            <ArrowRight />
-                                        </>
-                                    )}
-                                </button>
-                            </div>
-                        )}
-
-                        {error && (
-                            <div className="p-4 bg-red-50 text-red-600 rounded-lg text-center font-medium">
-                                {error}
-                            </div>
-                        )}
-                    </div>
-                ) : (
-                    <div className="text-center space-y-6">
-                        <div className="p-8 bg-white rounded-xl shadow-sm border border-gray-200 inline-block">
-                            <div className="w-16 h-16 bg-green-100 text-green-600 rounded-full flex items-center justify-center mx-auto mb-4">
-                                <Download size={32} />
-                            </div>
-                            <h2 className="text-2xl font-bold text-gray-900 mb-2">PDFs have been merged!</h2>
-                            <p className="text-gray-500 mb-6">Your merged PDF file is ready for download.</p>
-
-                            <a
-                                href={downloadUrl}
-                                download
-                                className="inline-flex items-center space-x-2 bg-red-600 hover:bg-red-700 text-white font-bold py-3 px-8 rounded-lg transition-colors"
-                            >
-                                <Download size={20} />
-                                <span>Download Merged PDF</span>
-                            </a>
-                        </div>
-
-                        <div>
-                            <button
-                                onClick={() => {
-                                    setFiles([]);
-                                    setDownloadUrl(null);
-                                }}
-                                className="text-gray-500 hover:text-gray-900 underline"
-                            >
-                                Merge more PDFs
-                            </button>
-                        </div>
-                    </div>
-                )}
+              <button
+                type="button"
+                onClick={handleMerge}
+                disabled={isProcessing || files.length < 2}
+                className="btn-primary py-2.5 w-full"
+              >
+                {isProcessing ? <Loader2 size={18} className="animate-spin" /> : <FileStack size={18} />}
+                <span>{isProcessing ? `Merging (${progress}%)...` : `Merge ${files.length} PDFs`}</span>
+              </button>
             </div>
+          )}
+
+          {error && (
+            <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-900 text-sm text-rose-700 dark:text-rose-300">
+              {error}
+            </div>
+          )}
         </div>
-    );
+      )}
+    </ToolShell>
+  );
 }

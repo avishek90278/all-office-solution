@@ -36,7 +36,7 @@ exports.merge = (req, res) => {
 
 exports.split = (req, res) => {
     if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
-    handleResponse(res, splitModule.process(req.file, req.body.range), req.file);
+    handleResponse(res, splitModule.process(req.file, req.body.range || req.body.ranges || ''), req.file);
 };
 
 exports.organize = (req, res) => {

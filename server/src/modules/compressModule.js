@@ -24,9 +24,8 @@ exports.compress = async (file, level = 'ebook') => {
     const fileName = `compressed_${Date.now()}.pdf`;
     const filePath = fileUtils.getProcessedPath(fileName);
 
-    // Windows Ghostscript command (gswin64c)
-    // Ensure Ghostscript is in PATH
-    const cmd = `gswin64c -sDEVICE=pdfwrite -dCompatibilityLevel=1.4 -dPDFSETTINGS=${pdfSettings} -dNOPAUSE -dQUIET -dBATCH -sOutputFile="${filePath}" "${file.path}"`;
+    const gsCmd = process.platform === 'win32' ? 'gswin64c' : 'gs';
+    const cmd = `${gsCmd} -sDEVICE=pdfwrite -dCompatibilityLevel=1.4 -dPDFSETTINGS=${pdfSettings} -dNOPAUSE -dQUIET -dBATCH -sOutputFile="${filePath}" "${file.path}"`;
 
     try {
         await execAsync(cmd);

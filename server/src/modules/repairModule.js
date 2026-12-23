@@ -7,8 +7,8 @@ exports.repair = async (file) => {
     const fileName = `repaired_${Date.now()}.pdf`;
     const filePath = fileUtils.getProcessedPath(fileName);
 
-    // Ghostscript can often repair PDFs by rewriting them
-    const cmd = `gswin64c -o "${filePath}" -sDEVICE=pdfwrite -dPDFSETTINGS=/prepress "${file.path}"`;
+    const gsCmd = process.platform === 'win32' ? 'gswin64c' : 'gs';
+    const cmd = `${gsCmd} -o "${filePath}" -sDEVICE=pdfwrite -dPDFSETTINGS=/prepress "${file.path}"`;
 
     try {
         await execAsync(cmd);
