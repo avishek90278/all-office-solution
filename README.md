@@ -3,7 +3,7 @@
 **Modern, privacy-first AI PDF, CamScanner, OCR, and Office Suite for students and daily office teams.**
 
 Live web app: **https://all-office-solution.vercel.app**
-Native Android app (`mobile/`): **[Download APK from GitHub Releases](https://github.com/avishek90278/all-office-solution/releases/latest)**
+Native Android app (`mobile/`): **[AllOffice Studio Flutter App & APK Build Guide](mobile/README.md)**
 
 ---
 
